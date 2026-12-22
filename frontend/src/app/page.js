@@ -12,6 +12,9 @@ const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS;
 // sin resultado, cualquiera puede cancelar el partido.
 const RESOLUTION_TIMEOUT = 3 * 24 * 60 * 60;
 
+// Igual que CLAIM_DEADLINE en dBet.sol: plazo para reclamar un premio.
+const CLAIM_DEADLINE = 7 * 24 * 60 * 60;
+
 // Nodo público para ver los partidos sin tener MetaMask.
 const RPC_URL =
   process.env.NEXT_PUBLIC_RPC_URL ||
@@ -57,6 +60,7 @@ const loadMatches = async (contract, totalMatches, userAccount) => {
         canBeCancelled: true,
         winningTeam: Number(match.winningTeam),
         startTime: Number(match.startTime),
+        endTime: Number(match.endTime),
         pools: match.pools.map(toEther),
         userBet: toUserBet(
           match.betAmount,
@@ -83,12 +87,39 @@ const loadLegacyMatches = async (contract, totalMatches, userAccount) => {
       canBeCancelled: false,
       winningTeam: Number(match.winningTeam),
       startTime: Number(match.startTime),
+      endTime: Number(match.endTime),
       pools: null,
       userBet: bet && toUserBet(bet.amount, bet.selectedTeam, bet.hasClaimed),
     });
   }
   return loaded;
 };
+
+const claimDeadline = (match) => match.endTime + CLAIM_DEADLINE;
+
+const hasWon = (match) =>
+  match.isResolved &&
+  !match.isCancelled &&
+  match.userBet?.selectedTeam === match.winningTeam;
+
+const isCollectable = (match) =>
+  Boolean(match.userBet) &&
+  !match.userBet.hasClaimed &&
+  (match.isCancelled ||
+    (hasWon(match) && Date.now() / 1000 <= claimDeadline(match)));
+
+const collectableAmount = (match) => {
+  const stake = Number(match.userBet.amount);
+  if (match.isCancelled) return stake;
+  const totalPool = match.pools.reduce((sum, pool) => sum + pool, 0);
+  return (stake * totalPool) / match.pools[match.winningTeam];
+};
+
+const formatDeadline = (seconds) =>
+  new Date(seconds * 1000).toLocaleString("es-ES", {
+    dateStyle: "long",
+    timeStyle: "short",
+  });
 
 const formatAmount = (value, decimals = 4) =>
   value.toLocaleString("es-ES", { maximumFractionDigits: decimals });
@@ -311,6 +342,18 @@ export default function Home() {
     }
   };
 
+  const claimAll = async (matchIds) => {
+    try {
+      setErrorMessage("");
+      const tx = await contractRef.current.claimAll(matchIds);
+      await tx.wait();
+      await fetchMatches();
+    } catch (error) {
+      let decoded = decodeError(error);
+      setErrorMessage(decoded.error || "Error al cobrar");
+    }
+  };
+
   const refundBet = async () => {
     if (!selectedMatch) return;
     try {
@@ -390,6 +433,18 @@ export default function Home() {
       return matchDateStr === selectedDateFilter;
     });
   }
+
+  // El contrato anterior no tiene claimAll() ni devuelve los botes.
+  const collectable = matches.filter(
+    (match) => match.pools && isCollectable(match),
+  );
+  const collectableTotal = collectable.reduce(
+    (sum, match) => sum + collectableAmount(match),
+    0,
+  );
+  const nextDeadline = Math.min(
+    ...collectable.filter(hasWon).map(claimDeadline),
+  );
 
   const totalMyBets = matches.filter((match) => match.userBet !== null).length;
 
@@ -472,6 +527,29 @@ export default function Home() {
               <span className="tab-count">{totalMyBets}</span>
             </button>
           </div>
+
+          {activeTab === "my-bets" && collectable.length > 0 && (
+            <div className="collect">
+              <div>
+                <p className="collect-total">
+                  Tienes {formatAmount(collectableTotal)} ETH por cobrar
+                </p>
+                <p className="caption">
+                  {collectable.length === 1
+                    ? "De 1 partido."
+                    : `De ${collectable.length} partidos.`}
+                  {Number.isFinite(nextDeadline) &&
+                    ` Reclama antes del ${formatDeadline(nextDeadline)}.`}
+                </p>
+              </div>
+              <button
+                className="btn btn-solid"
+                onClick={() => claimAll(collectable.map((match) => match.id))}
+              >
+                Cobrar todo
+              </button>
+            </div>
+          )}
 
           {matches.length > 0 && (
             <div className="date-nav">
@@ -566,21 +644,16 @@ export default function Home() {
                   : 0;
                 const stake = Number(betAmount);
                 const chosenPool = match.pools?.[Number(selectedTeam)] ?? 0;
+                const totalStake = Number(match.userBet?.amount ?? 0) + stake;
                 const estimatedReward =
                   match.pools && stake > 0
-                    ? (stake * (totalPool + stake)) / (chosenPool + stake)
+                    ? (totalStake * (totalPool + stake)) / (chosenPool + stake)
                     : null;
 
-                const canRefund =
-                  match.isCancelled &&
-                  match.userBet &&
-                  !match.userBet.hasClaimed;
-
-                const canClaim =
-                  !match.isCancelled &&
-                  match.userBet &&
-                  match.userBet.selectedTeam === match.winningTeam &&
-                  !match.userBet.hasClaimed;
+                const canRefund = match.isCancelled && isCollectable(match);
+                const canClaim = !match.isCancelled && isCollectable(match);
+                const claimExpired =
+                  hasWon(match) && !match.userBet.hasClaimed && !canClaim;
 
                 return (
                   <li
@@ -754,7 +827,7 @@ export default function Home() {
                             El partido ya ha empezado y no admite apuestas. El
                             resultado se publicará cuando termine.
                           </p>
-                        ) : !match.isResolved && match.userBet ? (
+                        ) : !match.isResolved && match.userBet && !match.pools ? (
                           <p className="claim-text">
                             Solo se admite una apuesta por partido. Podrás
                             reclamar el premio cuando se publique el resultado.
@@ -764,19 +837,22 @@ export default function Home() {
                             <div>
                               <p className="label-uppercase step-label">
                                 <span className="step-index">01</span>
-                                Selecciona tu pronóstico
+                                {match.userBet
+                                  ? "Tu pronóstico"
+                                  : "Selecciona tu pronóstico"}
                               </p>
                               <div className="pick-grid" role="radiogroup">
                                 {pickOptions.map((option) => (
                                   <label
                                     key={option.value}
-                                    className={`pick ${selectedTeam === option.value ? "active" : ""}`}
+                                    className={`pick ${selectedTeam === option.value ? "active" : ""} ${match.userBet && selectedTeam !== option.value ? "disabled" : ""}`}
                                   >
                                     <input
                                       type="radio"
                                       name="betSelection"
                                       value={option.value}
                                       checked={selectedTeam === option.value}
+                                      disabled={Boolean(match.userBet)}
                                       onChange={(e) =>
                                         setSelectedTeam(e.target.value)
                                       }
@@ -798,7 +874,9 @@ export default function Home() {
                                 className="label-uppercase step-label"
                               >
                                 <span className="step-index">02</span>
-                                Importe a apostar
+                                {match.userBet
+                                  ? "Importe a añadir"
+                                  : "Importe a apostar"}
                               </label>
                               <div className="amount-field">
                                 <input
@@ -819,7 +897,8 @@ export default function Home() {
                               {estimatedReward !== null && (
                                 <p className="caption estimate">
                                   Si aciertas cobrarías unos{" "}
-                                  {formatAmount(estimatedReward)} ETH. Cambia
+                                  {formatAmount(estimatedReward)} ETH
+                                  {match.userBet && " en total"}. Cambia
                                   con cada nueva apuesta.
                                 </p>
                               )}
@@ -831,7 +910,9 @@ export default function Home() {
                                 onClick={placeBet}
                                 disabled={!betAmount || Number(betAmount) <= 0}
                               >
-                                Confirmar Apuesta
+                                {match.userBet
+                                  ? "Ampliar Apuesta"
+                                  : "Confirmar Apuesta"}
                               </button>
                             ) : (
                               <button
@@ -846,8 +927,10 @@ export default function Home() {
                           <>
                             <p className="claim-text">
                               {canClaim
-                                ? "¡Has ganado la apuesta! Haz clic abajo para retirar tus fondos."
-                                : "El partido ha finalizado. Comprueba si has ganado."}
+                                ? `¡Has ganado la apuesta! Tienes hasta el ${formatDeadline(claimDeadline(match))} para reclamar el premio; después lo pierdes.`
+                                : claimExpired
+                                  ? `Habías ganado, pero el plazo para reclamar terminó el ${formatDeadline(claimDeadline(match))}.`
+                                  : "El partido ha finalizado. Comprueba si has ganado."}
                             </p>
                             <button
                               className="btn btn-solid btn-block"

@@ -566,6 +566,29 @@ button {
   text-transform: uppercase;
 }
 
+.collect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
+  border-left: 4px solid var(--success);
+  background-color: var(--surface-card);
+}
+
+.collect-total {
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.pick.disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .pot {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
