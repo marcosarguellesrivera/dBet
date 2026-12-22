@@ -1,6 +1,19 @@
 const hre = require("hardhat");
 require("dotenv").config();
 
+// Resultado a los 90 minutos, igual que en chainlink-cre/resolve-matches/main.ts:
+// `winner` cuenta también la prórroga y los penaltis.
+function regularTimeOutcome(score) {
+  if (score.duration === "REGULAR") {
+    return { HOME_TEAM: 1, AWAY_TEAM: 2, DRAW: 3 }[score.winner] ?? 0;
+  }
+
+  const { home, away } = score.regularTime ?? {};
+  if (typeof home !== "number" || typeof away !== "number") return 0;
+  if (home === away) return 3;
+  return home > away ? 1 : 2;
+}
+
 async function main() {
   const contractAddress = process.env.CONTRACT_ADDRESS;
   const apiKey = process.env.FOOTBALL_DATA_API_KEY;
@@ -133,10 +146,7 @@ async function main() {
 
     const apiMatchId = BigInt(fMatch.id);
 
-    let outcome = 0;
-    if (fMatch.score.winner === "HOME_TEAM") outcome = 1;
-    else if (fMatch.score.winner === "AWAY_TEAM") outcome = 2;
-    else if (fMatch.score.winner === "DRAW") outcome = 3;
+    const outcome = regularTimeOutcome(fMatch.score);
 
     if (outcome !== 0) {
       let internalMatchId = 0;

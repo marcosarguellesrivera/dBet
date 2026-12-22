@@ -92,14 +92,14 @@ describe("Pruebas Unitarias - dBet Smart Contract", function () {
       ).to.be.revertedWith("Cantidad apostada muy baja");
     });
 
-    it("Debería revertir si el usuario intenta hacer una segunda apuesta al mismo partido", async function () {
+    it("Debería revertir si el usuario intenta apostar a otro resultado del mismo partido", async function () {
       const betAmount = ethers.parseEther("0.05");
 
       await dBet.connect(user1).bet(matchId, 1, { value: betAmount });
 
       await expect(
         dBet.connect(user1).bet(matchId, 2, { value: betAmount }),
-      ).to.be.revertedWith("Ya se ha apostado a este partido");
+      ).to.be.revertedWith("Solo puedes ampliar la apuesta al mismo resultado");
     });
   });
 

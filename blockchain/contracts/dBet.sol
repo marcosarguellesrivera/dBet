@@ -101,6 +101,7 @@ contract DBet is ConfirmedOwner, IReceiver {
     struct MatchView {
         uint256 id;
         uint256 startTime;
+        uint256 endTime;
         uint256[4] pools;
         uint256 betAmount;
         uint16 teamA;
@@ -180,6 +181,7 @@ contract DBet is ConfirmedOwner, IReceiver {
 
             item.id = id;
             item.startTime = current.startTime;
+            item.endTime = current.endTime;
             for (uint256 outcome = 1; outcome <= 3; outcome++) {
                 item.pools[outcome] = current.pools[outcome];
             }
@@ -331,6 +333,7 @@ contract DBet is ConfirmedOwner, IReceiver {
     }
 
     /// @notice Allows a user to place a bet on a specific team/outcome
+    /// @dev Betting again on the same match adds to the stake, but only on the same outcome
     /// @param _matchId The internal ID of the match
     /// @param _team The selected outcome (1: Home, 2: Away, 3: Draw)
     function bet(uint256 _matchId, uint16 _team) external payable {
@@ -339,15 +342,16 @@ contract DBet is ConfirmedOwner, IReceiver {
         require(msg.value >= MINIMUM_BET, "Cantidad apostada muy baja");
         require(!matches[_matchId].isResolved, "El partido ya se ha resuelto");
         require(_team >= 1 && _team <= 3, "El ganador no es valido");
-        require(userBets[_matchId][msg.sender].amount == 0, "Ya se ha apostado a este partido");
+
+        BetData storage userBet = userBets[_matchId][msg.sender];
+        require(
+            userBet.amount == 0 || userBet.selectedTeam == _team,
+            "Solo puedes ampliar la apuesta al mismo resultado"
+        );
 
         matches[_matchId].pools[_team] += msg.value;
-
-        userBets[_matchId][msg.sender] = BetData({
-            amount: msg.value,
-            selectedTeam: _team,
-            hasClaimed: false
-        });
+        userBet.amount += msg.value;
+        userBet.selectedTeam = _team;
 
         emit BetPlaced(_matchId, msg.sender, _team, msg.value);
     }
@@ -367,9 +371,7 @@ contract DBet is ConfirmedOwner, IReceiver {
 
         userBet.hasClaimed = true;
 
-        uint256 totalMatchPool = currentMatch.pools[1] + currentMatch.pools[2] + currentMatch.pools[3];
-        uint256 reward = (userBet.amount * totalMatchPool) / currentMatch.pools[currentMatch.winningTeam];
-
+        uint256 reward = _rewardOf(currentMatch, userBet.amount);
         currentMatch.totalClaimed += reward;
 
         (bool success, ) = payable(msg.sender).call{value: reward}("");
@@ -395,6 +397,48 @@ contract DBet is ConfirmedOwner, IReceiver {
         require(success, "Transfer failed");
 
         emit BetRefunded(_matchId, msg.sender, amount);
+    }
+
+    /// @notice Collects every pending reward and refund of the caller in a single transfer
+    /// @dev Matches with nothing to collect (lost, already claimed, expired, repeated...) are skipped
+    /// @param _matchIds The internal IDs of the matches to collect
+    function claimAll(uint256[] calldata _matchIds) external nonReentrant {
+        uint256 total = 0;
+
+        for (uint256 i = 0; i < _matchIds.length; i++) {
+            uint256 matchId = _matchIds[i];
+            MatchData storage currentMatch = matches[matchId];
+            BetData storage userBet = userBets[matchId][msg.sender];
+
+            if (userBet.amount == 0 || userBet.hasClaimed) continue;
+
+            if (cancelled[matchId]) {
+                userBet.hasClaimed = true;
+                total += userBet.amount;
+                emit BetRefunded(matchId, msg.sender, userBet.amount);
+            } else if (
+                currentMatch.isResolved &&
+                userBet.selectedTeam == currentMatch.winningTeam &&
+                block.timestamp <= currentMatch.endTime + CLAIM_DEADLINE
+            ) {
+                userBet.hasClaimed = true;
+                uint256 reward = _rewardOf(currentMatch, userBet.amount);
+                currentMatch.totalClaimed += reward;
+                total += reward;
+                emit RewardClaimed(matchId, msg.sender, reward);
+            }
+        }
+
+        require(total > 0, "No tienes nada que cobrar");
+
+        (bool success, ) = payable(msg.sender).call{value: total}("");
+        require(success, "Transfer failed");
+    }
+
+    /// @dev Share of the whole pool for a winning stake
+    function _rewardOf(MatchData storage currentMatch, uint256 stake) private view returns (uint256) {
+        uint256 totalMatchPool = currentMatch.pools[1] + currentMatch.pools[2] + currentMatch.pools[3];
+        return (stake * totalMatchPool) / currentMatch.pools[currentMatch.winningTeam];
     }
 
     /// @notice Allows the owner to sweep any funds left unclaimed after the deadline

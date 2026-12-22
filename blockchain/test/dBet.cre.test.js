@@ -156,6 +156,56 @@ describe("Informes de Chainlink CRE (onReport) - dBet", function () {
       expect((await dBet.matches(3)).isResolved).to.equal(false);
     });
 
+    it("Permite ampliar la apuesta al mismo resultado y reparte según el total", async function () {
+      await dBet.connect(user1).bet(1, 1, { value: AMOUNT });
+
+      const bet = await dBet.userBets(1, user1.address);
+      expect(bet.amount).to.equal(AMOUNT * 2n);
+      expect(bet.selectedTeam).to.equal(1n);
+      expect((await dBet.getMatches(1, 1, user1.address))[0].pools[1]).to.equal(AMOUNT * 2n);
+
+      await send(SETTLE, [packSettle(1, 1)]);
+      await expect(dBet.connect(user1).claimReward(1)).to.changeEtherBalance(user1, AMOUNT * 3n);
+      expect(await ethers.provider.getBalance(dBet.target)).to.equal(AMOUNT); // la apuesta del partido 2
+    });
+
+    it("Reembolsa también lo ampliado", async function () {
+      await dBet.connect(user1).bet(2, 1, { value: AMOUNT });
+      await send(SETTLE, [packSettle(2, 0)]);
+      await expect(dBet.connect(user1).refund(2)).to.changeEtherBalance(user1, AMOUNT * 2n);
+    });
+
+    it("claimAll cobra premios y reembolsos juntos, sin pagar nada dos veces", async function () {
+      await send(SETTLE, [packSettle(1, 1), packSettle(2, 0)]);
+
+      // Repetidos, sin apuesta e inexistentes se saltan
+      const claim = dBet.connect(user1).claimAll([1, 2, 1, 2, 3, 99]);
+      await expect(claim).to.changeEtherBalance(user1, AMOUNT * 3n);
+      await expect(claim).to.emit(dBet, "RewardClaimed").withArgs(1, user1.address, AMOUNT * 2n);
+      await expect(claim).to.emit(dBet, "BetRefunded").withArgs(2, user1.address, AMOUNT);
+      expect(await ethers.provider.getBalance(dBet.target)).to.equal(0n);
+
+      await expect(dBet.connect(user1).claimAll([1, 2])).to.be.revertedWith(
+        "No tienes nada que cobrar",
+      );
+      await expect(dBet.connect(user1).claimReward(1)).to.be.revertedWith(
+        "Recompensa ya reclamada",
+      );
+      // user2 perdió el partido 1
+      await expect(dBet.connect(user2).claimAll([1])).to.be.revertedWith(
+        "No tienes nada que cobrar",
+      );
+    });
+
+    it("claimAll respeta el plazo de los premios, pero no caduca los reembolsos", async function () {
+      await send(SETTLE, [packSettle(1, 1), packSettle(2, 0)]);
+      await time.increase(7 * 24 * 3600 + 1);
+      await dBet.sweepUnclaimedFunds(1);
+
+      await expect(dBet.connect(user1).claimAll([1, 2])).to.changeEtherBalance(user1, AMOUNT);
+      expect(await ethers.provider.getBalance(dBet.target)).to.equal(0n);
+    });
+
     it("getMatches devuelve botes, estado y la apuesta del usuario, por páginas", async function () {
       const all = await dBet.getMatches(1, 100, user2.address);
       expect(all.map((m) => m.id)).to.deep.equal([1n, 2n, 3n]);
