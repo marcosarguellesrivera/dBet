@@ -8,6 +8,10 @@ import { getLocalTeamInfo } from "../utils/teamMapper";
 
 const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS;
 
+// Igual que RESOLUTION_TIMEOUT en dBet.sol: pasado este tiempo desde el inicio
+// sin resultado, cualquiera puede cancelar el partido.
+const RESOLUTION_TIMEOUT = 3 * 24 * 60 * 60;
+
 export default function Home() {
   const contractRef = useRef(null);
   const signerRef = useRef(null);
@@ -169,6 +173,15 @@ export default function Home() {
       for (let i = 1; i <= totalMatches; i++) {
         const matchData = await contractRef.current.matches(i);
 
+        // Un contrato desplegado antes de las cancelaciones no tiene cancelled():
+        // en ese caso se trata el partido como no cancelado.
+        let isCancelled = false;
+        try {
+          isCancelled = await contractRef.current.cancelled(i);
+        } catch {
+          isCancelled = false;
+        }
+
         let userBet = null;
         if (userAccount) {
           const betData = await contractRef.current.userBets(i, userAccount);
@@ -186,6 +199,7 @@ export default function Home() {
           teamA: Number(matchData.teamA),
           teamB: Number(matchData.teamB),
           isResolved: matchData.isResolved,
+          isCancelled,
           winningTeam: Number(matchData.winningTeam),
           startTime: Number(matchData.startTime),
           userBet: userBet,
@@ -232,6 +246,35 @@ export default function Home() {
     } catch (error) {
       let decoded = decodeError(error);
       setErrorMessage(decoded.error || "Error al reclamar las ganancias");
+    }
+  };
+
+  const refundBet = async () => {
+    if (!selectedMatch) return;
+    try {
+      setErrorMessage("");
+      const tx = await contractRef.current.refund(selectedMatch.id);
+      await tx.wait();
+      alert("¡Apuesta reembolsada!");
+      await fetchMatches();
+    } catch (error) {
+      let decoded = decodeError(error);
+      setErrorMessage(decoded.error || "Error al recuperar la apuesta");
+    }
+  };
+
+  const cancelUnresolvedMatch = async () => {
+    if (!selectedMatch) return;
+    try {
+      setErrorMessage("");
+      const tx = await contractRef.current.cancelUnresolvedMatch(
+        selectedMatch.id,
+      );
+      await tx.wait();
+      await fetchMatches();
+    } catch (error) {
+      let decoded = decodeError(error);
+      setErrorMessage(decoded.error || "Error al cancelar el partido");
     }
   };
 
@@ -422,9 +465,20 @@ export default function Home() {
                 let statusText = "Abierto";
                 let statusClass = "status-open";
 
-                if (match.isResolved) {
+                const resolutionExpired =
+                  !match.isResolved &&
+                  !match.isCancelled &&
+                  currentTime > match.startTime + RESOLUTION_TIMEOUT;
+
+                if (match.isCancelled) {
+                  statusText = "Cancelado";
+                  statusClass = "status-cancelled";
+                } else if (match.isResolved) {
                   statusText = "Finalizado";
                   statusClass = "status-resolved";
+                } else if (resolutionExpired) {
+                  statusText = "Sin resultado";
+                  statusClass = "status-cancelled";
                 } else if (hasStarted) {
                   statusText = "En juego";
                   statusClass = "status-playing";
@@ -444,7 +498,13 @@ export default function Home() {
                   { value: "2", key: "Visitante", label: infoB.name },
                 ];
 
+                const canRefund =
+                  match.isCancelled &&
+                  match.userBet &&
+                  !match.userBet.hasClaimed;
+
                 const canClaim =
+                  !match.isCancelled &&
                   match.userBet &&
                   match.userBet.selectedTeam === match.winningTeam &&
                   !match.userBet.hasClaimed;
@@ -531,7 +591,9 @@ export default function Home() {
                             .
                             {match.userBet.hasClaimed && (
                               <span className="caption callout-note">
-                                El premio de esta apuesta ya ha sido retirado.
+                                {match.isCancelled
+                                  ? "Ya has recuperado el importe de esta apuesta."
+                                  : "El premio de esta apuesta ya ha sido retirado."}
                               </span>
                             )}
                           </div>
@@ -552,7 +614,44 @@ export default function Home() {
                           </div>
                         )}
 
-                        {!match.isResolved ? (
+                        {match.isCancelled ? (
+                          <>
+                            <p className="claim-text">
+                              {match.isResolved
+                                ? "Nadie acertó el resultado, así que el partido se ha anulado."
+                                : "El partido se ha cancelado."}{" "}
+                              {canRefund
+                                ? "Puedes recuperar tu apuesta íntegra."
+                                : !match.userBet &&
+                                  "Quien apostó puede recuperar su importe."}
+                            </p>
+                            {match.userBet && (
+                              <button
+                                className="btn btn-solid btn-block"
+                                onClick={refundBet}
+                                disabled={!canRefund}
+                              >
+                                {canRefund
+                                  ? "Recuperar Apuesta"
+                                  : "Apuesta Recuperada"}
+                              </button>
+                            )}
+                          </>
+                        ) : resolutionExpired ? (
+                          <>
+                            <p className="claim-text">
+                              El oráculo no ha publicado el resultado en 3
+                              días. Cualquiera puede cancelar el partido para
+                              que se devuelvan todas las apuestas.
+                            </p>
+                            <button
+                              className="btn btn-solid btn-block"
+                              onClick={cancelUnresolvedMatch}
+                            >
+                              Cancelar Partido
+                            </button>
+                          </>
+                        ) : !match.isResolved ? (
                           <>
                             <div>
                               <p className="label-uppercase step-label">

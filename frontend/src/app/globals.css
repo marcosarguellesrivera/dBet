@@ -505,6 +505,11 @@ button {
   color: var(--body);
 }
 
+.status-cancelled {
+  color: var(--stripe-red);
+  border-color: var(--stripe-red);
+}
+
 .badge-bet {
   color: var(--success);
   border-color: var(--success);
