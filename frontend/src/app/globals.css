@@ -566,6 +566,36 @@ button {
   text-transform: uppercase;
 }
 
+.pot {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 1px;
+  margin: 0;
+  background-color: var(--hairline);
+  border: 1px solid var(--hairline);
+}
+
+.pot-cell {
+  background-color: var(--surface-card);
+  padding: var(--space-sm) var(--space-md);
+}
+
+.pot-cell dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pot-cell dd {
+  margin: var(--space-xxs) 0 0;
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.estimate {
+  margin-top: var(--space-xs);
+}
+
 .step-label {
   color: var(--ink);
   margin-bottom: var(--space-sm);

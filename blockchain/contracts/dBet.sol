@@ -97,6 +97,21 @@ contract DBet is ConfirmedOwner, IReceiver {
         bool hasClaimed;
     }
 
+    /// @dev Everything the frontend shows about a match. pools is indexed by outcome (0 is unused).
+    struct MatchView {
+        uint256 id;
+        uint256 startTime;
+        uint256[4] pools;
+        uint256 betAmount;
+        uint16 teamA;
+        uint16 teamB;
+        uint16 winningTeam;
+        uint16 selectedTeam;
+        bool isResolved;
+        bool isCancelled;
+        bool hasClaimed;
+    }
+
     mapping(uint256 => MatchData) public matches;
     mapping(bytes32 => bool) public matchExists;
     mapping(uint256 => mapping(address => BetData)) public userBets;
@@ -143,6 +158,40 @@ contract DBet is ConfirmedOwner, IReceiver {
     function supportsInterface(bytes4 interfaceId) external pure override returns (bool) {
         // 0x01ffc9a7 is the ERC165 interface id
         return interfaceId == IReceiver.onReport.selector || interfaceId == 0x01ffc9a7;
+    }
+
+    /// @notice Page of matches with their pools and the bet of a user, for the frontend
+    /// @param from First match ID (IDs start at 1)
+    /// @param user Bettor to look up, or the zero address
+    function getMatches(uint256 from, uint256 count, address user)
+        external
+        view
+        returns (MatchView[] memory page)
+    {
+        if (from == 0 || from > matchCounter) return page;
+        uint256 available = matchCounter - from + 1;
+        page = new MatchView[](count < available ? count : available);
+
+        for (uint256 i = 0; i < page.length; i++) {
+            uint256 id = from + i;
+            MatchData storage current = matches[id];
+            BetData storage userBet = userBets[id][user];
+            MatchView memory item = page[i];
+
+            item.id = id;
+            item.startTime = current.startTime;
+            for (uint256 outcome = 1; outcome <= 3; outcome++) {
+                item.pools[outcome] = current.pools[outcome];
+            }
+            item.betAmount = userBet.amount;
+            item.teamA = current.teamA;
+            item.teamB = current.teamB;
+            item.winningTeam = current.winningTeam;
+            item.selectedTeam = userBet.selectedTeam;
+            item.isResolved = current.isResolved;
+            item.isCancelled = cancelled[id];
+            item.hasClaimed = userBet.hasClaimed;
+        }
     }
 
     /// @notice Matches that have started and still have no result, oldest first
