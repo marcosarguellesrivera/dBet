@@ -131,6 +131,7 @@ export default function Home() {
   const [errorMessage, setErrorMessage] = useState("");
   const [account, setAccount] = useState("");
   const [matches, setMatches] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [fetchedTeams, setFetchedTeams] = useState({});
   const [selectedMatch, setSelectedMatch] = useState(null);
   const [betAmount, setBetAmount] = useState("");
@@ -285,6 +286,8 @@ export default function Home() {
     } catch (error) {
       let decoded = decodeError(error);
       setErrorMessage(decoded.error || "Error al obtener partidos");
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -590,7 +593,11 @@ export default function Home() {
             </div>
           )}
 
-          {filteredMatches.length === 0 ? (
+          {isLoading ? (
+            <p className="empty-state" role="status">
+              Cargando partidos…
+            </p>
+          ) : filteredMatches.length === 0 ? (
             <p className="empty-state">
               {activeTab === "my-bets"
                 ? "No tienes ninguna apuesta registrada para los filtros seleccionados."

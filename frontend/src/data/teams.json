@@ -143,22 +143,6 @@
     "name": "Udinese Calcio",
     "crest": "https://crests.football-data.org/115.png"
   },
-  "116": {
-    "name": "Sampdoria",
-    "crest": "https://crests.football-data.org/116.png"
-  },
-  "118": {
-    "name": "Torino FC",
-    "crest": "https://crests.football-data.org/118.png"
-  },
-  "119": {
-    "name": "Hellas Verona FC",
-    "crest": "https://crests.football-data.org/119.png"
-  },
-  "260": {
-    "name": "Girona FC",
-    "crest": "https://crests.football-data.org/298.png"
-  },
   "263": {
     "name": "Deportivo Alavés",
     "crest": "https://crests.football-data.org/263.png"
@@ -166,6 +150,10 @@
   "275": {
     "name": "UD Las Palmas",
     "crest": "https://crests.football-data.org/275.png"
+  },
+  "298": {
+    "name": "Girona FC",
+    "crest": "https://crests.football-data.org/298.png"
   },
   "351": {
     "name": "Nottingham Forest FC",
@@ -187,6 +175,10 @@
     "name": "Empoli FC",
     "crest": "https://crests.football-data.org/445.png"
   },
+  "450": {
+    "name": "Hellas Verona FC",
+    "crest": "https://crests.football-data.org/450.png"
+  },
   "558": {
     "name": "RC Celta de Vigo",
     "crest": "https://crests.football-data.org/558.png"
@@ -199,13 +191,37 @@
     "name": "West Ham United FC",
     "crest": "https://crests.football-data.org/563.png"
   },
+  "584": {
+    "name": "UC Sampdoria",
+    "crest": "https://crests.football-data.org/584.png"
+  },
+  "586": {
+    "name": "Torino FC",
+    "crest": "https://crests.football-data.org/586.png"
+  },
+  "758": {
+    "name": "Uruguay",
+    "crest": "https://crests.football-data.org/758.svg"
+  },
+  "759": {
+    "name": "Germany",
+    "crest": "https://crests.football-data.org/759.svg"
+  },
   "760": {
     "name": "Spain",
     "crest": "https://crests.football-data.org/760.svg"
   },
+  "761": {
+    "name": "Paraguay",
+    "crest": "https://crests.football-data.org/761.svg"
+  },
   "762": {
     "name": "Argentina",
     "crest": "https://crests.football-data.org/762.png"
+  },
+  "763": {
+    "name": "Ghana",
+    "crest": "https://crests.football-data.org/763.svg"
   },
   "764": {
     "name": "Brazil",
@@ -216,7 +232,7 @@
     "crest": "https://crests.football-data.org/765.svg"
   },
   "766": {
-    "name": "Netherlands",
+    "name": "Japan",
     "crest": "https://crests.football-data.org/766.svg"
   },
   "769": {
@@ -227,8 +243,12 @@
     "name": "England",
     "crest": "https://crests.football-data.org/770.svg"
   },
+  "771": {
+    "name": "United States",
+    "crest": "https://crests.football-data.org/usa.svg"
+  },
   "772": {
-    "name": "Germany",
+    "name": "South Korea",
     "crest": "https://crests.football-data.org/772.svg"
   },
   "773": {
@@ -236,76 +256,56 @@
     "crest": "https://crests.football-data.org/773.svg"
   },
   "779": {
-    "name": "United States",
+    "name": "Australia",
     "crest": "https://crests.football-data.org/779.svg"
   },
   "784": {
     "name": "Italy",
     "crest": "https://crests.football-data.org/784.svg"
   },
+  "788": {
+    "name": "Switzerland",
+    "crest": "https://crests.football-data.org/788.svg"
+  },
+  "791": {
+    "name": "Ecuador",
+    "crest": "https://crests.football-data.org/791.svg"
+  },
   "794": {
     "name": "Poland",
     "crest": "https://crests.football-data.org/794.svg"
   },
-  "801": {
+  "799": {
     "name": "Croatia",
-    "crest": "https://crests.football-data.org/801.svg"
-  },
-  "804": {
-    "name": "Morocco",
-    "crest": "https://crests.football-data.org/804.svg"
+    "crest": "https://crests.football-data.org/799.svg"
   },
   "805": {
-    "name": "Senegal",
+    "name": "Belgium",
     "crest": "https://crests.football-data.org/805.svg"
   },
   "808": {
-    "name": "South Korea",
+    "name": "Russia",
     "crest": "https://crests.football-data.org/808.svg"
   },
   "815": {
-    "name": "Japan",
-    "crest": "https://crests.football-data.org/815.svg"
+    "name": "Morocco",
+    "crest": "https://crests.football-data.org/morocco.svg"
   },
   "818": {
-    "name": "Australia",
+    "name": "Colombia",
     "crest": "https://crests.football-data.org/818.svg"
   },
   "825": {
-    "name": "Saudi Arabia",
+    "name": "Egypt",
     "crest": "https://crests.football-data.org/825.svg"
   },
-  "837": {
-    "name": "Colombia",
-    "crest": "https://crests.football-data.org/837.svg"
-  },
-  "840": {
+  "828": {
     "name": "Canada",
-    "crest": "https://crests.football-data.org/840.svg"
-  },
-  "851": {
-    "name": "Ecuador",
-    "crest": "https://crests.football-data.org/851.svg"
-  },
-  "858": {
-    "name": "Uruguay",
-    "crest": "https://crests.football-data.org/858.svg"
-  },
-  "861": {
-    "name": "Belgium",
-    "crest": "https://crests.football-data.org/861.svg"
-  },
-  "862": {
-    "name": "Chile",
-    "crest": "https://crests.football-data.org/862.svg"
+    "crest": "https://crests.football-data.org/canada.svg"
   },
   "1044": {
     "name": "AFC Bournemouth",
     "crest": "https://crests.football-data.org/1044.png"
-  },
-  "1106": {
-    "name": "US Lecce",
-    "crest": "https://crests.football-data.org/1106.png"
   },
   "1765": {
     "name": "Fluminense FC",
@@ -328,48 +328,68 @@
     "crest": "https://crests.football-data.org/1769.png"
   },
   "1770": {
-    "name": "São Paulo FC",
+    "name": "Botafogo FR",
     "crest": "https://crests.football-data.org/1770.png"
   },
   "1771": {
-    "name": "SC Corinthians Paulista",
+    "name": "Cruzeiro EC",
     "crest": "https://crests.football-data.org/1771.png"
   },
-  "1775": {
-    "name": "Botafogo FR",
-    "crest": "https://crests.football-data.org/1775.png"
+  "1772": {
+    "name": "Chapecoense AF",
+    "crest": "https://crests.football-data.org/1772.png"
+  },
+  "1776": {
+    "name": "São Paulo FC",
+    "crest": "https://crests.football-data.org/1776.png"
   },
   "1777": {
-    "name": "Cruzeiro EC",
+    "name": "EC Bahia",
     "crest": "https://crests.football-data.org/1777.png"
   },
   "1779": {
-    "name": "CR Vasco da Gama",
+    "name": "SC Corinthians Paulista",
     "crest": "https://crests.football-data.org/1779.png"
+  },
+  "1780": {
+    "name": "CR Vasco da Gama",
+    "crest": "https://crests.football-data.org/1780.png"
+  },
+  "1782": {
+    "name": "EC Vitória",
+    "crest": "https://crests.football-data.org/1782.png"
   },
   "1783": {
     "name": "CR Flamengo",
     "crest": "https://crests.football-data.org/1783.png"
   },
-  "1788": {
-    "name": "EC Vitória",
-    "crest": "https://crests.football-data.org/1788.png"
-  },
-  "1838": {
-    "name": "EC Juventude",
-    "crest": "https://crests.football-data.org/1838.png"
+  "1930": {
+    "name": "Cape Verde",
+    "crest": "https://crests.football-data.org/cape_verde.svg"
   },
   "4241": {
-    "name": "EC Bahia",
+    "name": "Coritiba FBC",
     "crest": "https://crests.football-data.org/4241.png"
   },
-  "4250": {
-    "name": "Fortaleza EC",
-    "crest": "https://crests.football-data.org/4250.png"
+  "4245": {
+    "name": "EC Juventude",
+    "crest": "https://crests.football-data.org/4245.png"
   },
-  "4259": {
+  "4286": {
     "name": "Red Bull Bragantino",
-    "crest": "https://crests.football-data.org/4259.png"
+    "crest": "https://crests.football-data.org/4286.png"
+  },
+  "4287": {
+    "name": "Clube do Remo",
+    "crest": "https://crests.football-data.org/4287.png"
+  },
+  "4364": {
+    "name": "Mirassol FC",
+    "crest": "https://crests.football-data.org/4364.png"
+  },
+  "5890": {
+    "name": "US Lecce",
+    "crest": "https://crests.football-data.org/5890.png"
   },
   "6684": {
     "name": "SC Internacional",
@@ -379,16 +399,12 @@
     "name": "Santos FC",
     "crest": "https://crests.football-data.org/6685.png"
   },
-  "6689": {
-    "name": "Criciúma EC",
-    "crest": "https://crests.football-data.org/6689.png"
+  "8601": {
+    "name": "Netherlands",
+    "crest": "https://crests.football-data.org/8601.svg"
   },
-  "6690": {
-    "name": "Atlético Clube Goianiense",
-    "crest": "https://crests.football-data.org/6690.png"
-  },
-  "6692": {
-    "name": "Cuiabá EC",
-    "crest": "https://crests.football-data.org/6692.png"
+  "8872": {
+    "name": "Norway",
+    "crest": null
   }
 }
