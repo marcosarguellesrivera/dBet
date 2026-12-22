@@ -39,7 +39,14 @@ export type ApiMatch = {
   id: number;
   utcDate: string;
   status: string;
-  score?: { winner: string | null };
+  score?: Score;
+};
+
+type Goals = { home?: number | null; away?: number | null };
+export type Score = {
+  winner: string | null;
+  duration?: string;
+  regularTime?: Goals | null;
 };
 
 export const dBetAbi = parseAbi([
@@ -55,11 +62,26 @@ export const WAIT = -1;
 export const CANCEL = 0;
 const WINNERS: Record<string, number> = { HOME_TEAM: 1, AWAY_TEAM: 2, DRAW: 3 };
 
+/**
+ * Resultado a los 90 minutos (1, 2 o 3), que es el que se apuesta. `winner` cuenta también la prórroga
+ * y los penaltis, así que solo vale si el partido acabó en el tiempo reglamentario.
+ * Sin datos suficientes devuelve undefined.
+ */
+export const regularTimeOutcome = (score: Score | undefined): number | undefined => {
+  if (!score) return undefined;
+  if (score.duration === "REGULAR") return WINNERS[score.winner ?? ""];
+
+  const { home, away } = score.regularTime ?? {};
+  if (typeof home !== "number" || typeof away !== "number") return undefined;
+  if (home === away) return WINNERS.DRAW;
+  return home > away ? WINNERS.HOME_TEAM : WINNERS.AWAY_TEAM;
+};
+
 /** Qué hacer con un partido empezado: 1, 2 o 3 (resultado), CANCEL o WAIT. */
 export const decideOutcome = (match: ApiMatch | undefined, startTime: number, nowSeconds: number): number => {
   if (match) {
     if (match.status === "FINISHED") {
-      const outcome = WINNERS[match.score?.winner ?? ""];
+      const outcome = regularTimeOutcome(match.score);
       if (outcome) return outcome;
     }
     if (match.status === "POSTPONED" || match.status === "CANCELLED") return CANCEL;

@@ -19,7 +19,7 @@ const match = (id: number, status: string, winner: string | null = null, utc = S
   id,
   status,
   utcDate: new Date(utc * 1000).toISOString(),
-  score: { winner },
+  score: { winner, duration: "REGULAR" },
 });
 
 describe("decideOutcome", () => {
@@ -27,6 +27,17 @@ describe("decideOutcome", () => {
     expect(decideOutcome(match(1, "FINISHED", "HOME_TEAM"), START, NOW)).toBe(1);
     expect(decideOutcome(match(1, "FINISHED", "AWAY_TEAM"), START, NOW)).toBe(2);
     expect(decideOutcome(match(1, "FINISHED", "DRAW"), START, NOW)).toBe(3);
+  });
+
+  test("en eliminatorias cuenta el resultado a los 90 minutos", () => {
+    const knockout = (duration: string, regularTime?: { home: number; away: number }): ApiMatch => ({
+      ...match(1, "FINISHED"),
+      score: { winner: "HOME_TEAM", duration, regularTime },
+    });
+    expect(decideOutcome(knockout("PENALTY_SHOOTOUT", { home: 1, away: 1 }), START, NOW)).toBe(3);
+    expect(decideOutcome(knockout("EXTRA_TIME", { home: 2, away: 2 }), START, NOW)).toBe(3);
+    // Sin el marcador a los 90 minutos no se adivina: se espera
+    expect(decideOutcome(knockout("EXTRA_TIME"), START, NOW)).toBe(WAIT);
   });
 
   test("cancela aplazados, cancelados y los que ya tienen fecha nueva", () => {
