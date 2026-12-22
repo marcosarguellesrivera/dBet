@@ -12,6 +12,87 @@ const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS;
 // sin resultado, cualquiera puede cancelar el partido.
 const RESOLUTION_TIMEOUT = 3 * 24 * 60 * 60;
 
+// Nodo público para ver los partidos sin tener MetaMask.
+const RPC_URL =
+  process.env.NEXT_PUBLIC_RPC_URL ||
+  "https://ethereum-sepolia-rpc.publicnode.com";
+const RPC_CHAIN_ID = Number(process.env.NEXT_PUBLIC_CHAIN_ID || 11155111);
+const PAGE_SIZE = 100;
+
+const getReadContract = () =>
+  CONTRACT_ADDRESS
+    ? new Contract(
+        CONTRACT_ADDRESS,
+        DBetManifest.abi,
+        new ethers.providers.StaticJsonRpcProvider(RPC_URL, RPC_CHAIN_ID),
+      )
+    : null;
+
+const toEther = (value) => Number(ethers.utils.formatEther(value));
+
+const toUserBet = (amount, selectedTeam, hasClaimed) =>
+  amount.gt(0)
+    ? {
+        amount: ethers.utils.formatEther(amount),
+        selectedTeam: Number(selectedTeam),
+        hasClaimed,
+      }
+    : null;
+
+const loadMatches = async (contract, totalMatches, userAccount) => {
+  const loaded = [];
+  for (let from = 1; from <= totalMatches; from += PAGE_SIZE) {
+    const page = await contract.getMatches(
+      from,
+      PAGE_SIZE,
+      userAccount || ethers.constants.AddressZero,
+    );
+    for (const match of page) {
+      loaded.push({
+        id: Number(match.id),
+        teamA: Number(match.teamA),
+        teamB: Number(match.teamB),
+        isResolved: match.isResolved,
+        isCancelled: match.isCancelled,
+        canBeCancelled: true,
+        winningTeam: Number(match.winningTeam),
+        startTime: Number(match.startTime),
+        pools: match.pools.map(toEther),
+        userBet: toUserBet(
+          match.betAmount,
+          match.selectedTeam,
+          match.hasClaimed,
+        ),
+      });
+    }
+  }
+  return loaded;
+};
+
+const loadLegacyMatches = async (contract, totalMatches, userAccount) => {
+  const loaded = [];
+  for (let i = 1; i <= totalMatches; i++) {
+    const match = await contract.matches(i);
+    const bet = userAccount ? await contract.userBets(i, userAccount) : null;
+    loaded.push({
+      id: i,
+      teamA: Number(match.teamA),
+      teamB: Number(match.teamB),
+      isResolved: match.isResolved,
+      isCancelled: false,
+      canBeCancelled: false,
+      winningTeam: Number(match.winningTeam),
+      startTime: Number(match.startTime),
+      pools: null,
+      userBet: bet && toUserBet(bet.amount, bet.selectedTeam, bet.hasClaimed),
+    });
+  }
+  return loaded;
+};
+
+const formatAmount = (value, decimals = 4) =>
+  value.toLocaleString("es-ES", { maximumFractionDigits: decimals });
+
 export default function Home() {
   const contractRef = useRef(null);
   const signerRef = useRef(null);
@@ -53,12 +134,6 @@ export default function Home() {
   const [selectedDateFilter, setSelectedDateFilter] = useState(() =>
     formatDateString(new Date()),
   );
-
-  useEffect(() => {
-    if (window.ethereum) {
-      configureBlockchain();
-    }
-  }, []);
 
   useEffect(() => {
     if (matches.length > 0) {
@@ -165,52 +240,39 @@ export default function Home() {
 
   const fetchMatches = async (userAccount = account) => {
     try {
-      if (!contractRef.current) return;
-      const counter = await contractRef.current.matchCounter();
-      const totalMatches = Number(counter);
+      const contract = contractRef.current ?? getReadContract();
+      if (!contract) return;
+      const totalMatches = Number(await contract.matchCounter());
 
-      let loadedMatches = [];
-      for (let i = 1; i <= totalMatches; i++) {
-        const matchData = await contractRef.current.matches(i);
-
-        // Un contrato desplegado antes de las cancelaciones no tiene cancelled():
-        // en ese caso se trata el partido como no cancelado.
-        let isCancelled = false;
-        try {
-          isCancelled = await contractRef.current.cancelled(i);
-        } catch {
-          isCancelled = false;
-        }
-
-        let userBet = null;
-        if (userAccount) {
-          const betData = await contractRef.current.userBets(i, userAccount);
-          if (betData.amount.gt(0)) {
-            userBet = {
-              amount: ethers.utils.formatEther(betData.amount),
-              selectedTeam: Number(betData.selectedTeam),
-              hasClaimed: betData.hasClaimed,
-            };
-          }
-        }
-
-        loadedMatches.push({
-          id: i,
-          teamA: Number(matchData.teamA),
-          teamB: Number(matchData.teamB),
-          isResolved: matchData.isResolved,
-          isCancelled,
-          winningTeam: Number(matchData.winningTeam),
-          startTime: Number(matchData.startTime),
-          userBet: userBet,
-        });
+      try {
+        setMatches(await loadMatches(contract, totalMatches, userAccount));
+      } catch (error) {
+        // El contrato desplegado antes de getMatches() se lee partido a partido.
+        if (error?.code !== "CALL_EXCEPTION") throw error;
+        setMatches(await loadLegacyMatches(contract, totalMatches, userAccount));
       }
-      setMatches(loadedMatches);
     } catch (error) {
       let decoded = decodeError(error);
       setErrorMessage(decoded.error || "Error al obtener partidos");
     }
   };
+
+  useEffect(() => {
+    const start = async () => {
+      // Solo se conecta sola si el usuario ya dio permiso antes; si no, se
+      // muestran los partidos y la wallet se pide al pulsar el botón.
+      const accounts = await window.ethereum
+        ?.request({ method: "eth_accounts" })
+        .catch(() => []);
+      if (accounts?.length > 0) {
+        await configureBlockchain();
+      }
+      if (!contractRef.current) {
+        await fetchMatches("");
+      }
+    };
+    start();
+  }, []);
 
   const placeBet = async () => {
     if (!selectedMatch) return;
@@ -466,6 +528,7 @@ export default function Home() {
                 let statusClass = "status-open";
 
                 const resolutionExpired =
+                  match.canBeCancelled &&
                   !match.isResolved &&
                   !match.isCancelled &&
                   currentTime > match.startTime + RESOLUTION_TIMEOUT;
@@ -497,6 +560,16 @@ export default function Home() {
                   { value: "3", key: "Empate", label: "X" },
                   { value: "2", key: "Visitante", label: infoB.name },
                 ];
+
+                const totalPool = match.pools
+                  ? match.pools.reduce((sum, pool) => sum + pool, 0)
+                  : 0;
+                const stake = Number(betAmount);
+                const chosenPool = match.pools?.[Number(selectedTeam)] ?? 0;
+                const estimatedReward =
+                  match.pools && stake > 0
+                    ? (stake * (totalPool + stake)) / (chosenPool + stake)
+                    : null;
 
                 const canRefund =
                   match.isCancelled &&
@@ -614,6 +687,30 @@ export default function Home() {
                           </div>
                         )}
 
+                        {match.pools && !match.isCancelled && (
+                          <dl className="pot">
+                            <div className="pot-cell">
+                              <dt className="label-uppercase">Bote</dt>
+                              <dd>{formatAmount(totalPool)} ETH</dd>
+                            </div>
+                            {pickOptions.map((option) => {
+                              const pool = match.pools[Number(option.value)];
+                              return (
+                                <div className="pot-cell" key={option.value}>
+                                  <dt className="label-uppercase">
+                                    {option.key}
+                                  </dt>
+                                  <dd>
+                                    {pool > 0
+                                      ? `×${formatAmount(totalPool / pool, 2)}`
+                                      : "Sin apuestas"}
+                                  </dd>
+                                </div>
+                              );
+                            })}
+                          </dl>
+                        )}
+
                         {match.isCancelled ? (
                           <>
                             <p className="claim-text">
@@ -647,10 +744,21 @@ export default function Home() {
                             <button
                               className="btn btn-solid btn-block"
                               onClick={cancelUnresolvedMatch}
+                              disabled={!account}
                             >
                               Cancelar Partido
                             </button>
                           </>
+                        ) : !match.isResolved && hasStarted ? (
+                          <p className="claim-text">
+                            El partido ya ha empezado y no admite apuestas. El
+                            resultado se publicará cuando termine.
+                          </p>
+                        ) : !match.isResolved && match.userBet ? (
+                          <p className="claim-text">
+                            Solo se admite una apuesta por partido. Podrás
+                            reclamar el premio cuando se publique el resultado.
+                          </p>
                         ) : !match.isResolved ? (
                           <>
                             <div>
@@ -708,15 +816,31 @@ export default function Home() {
                                   ETH
                                 </span>
                               </div>
+                              {estimatedReward !== null && (
+                                <p className="caption estimate">
+                                  Si aciertas cobrarías unos{" "}
+                                  {formatAmount(estimatedReward)} ETH. Cambia
+                                  con cada nueva apuesta.
+                                </p>
+                              )}
                             </div>
 
-                            <button
-                              className="btn btn-solid btn-block"
-                              onClick={placeBet}
-                              disabled={!betAmount || Number(betAmount) <= 0}
-                            >
-                              Confirmar Apuesta
-                            </button>
+                            {account ? (
+                              <button
+                                className="btn btn-solid btn-block"
+                                onClick={placeBet}
+                                disabled={!betAmount || Number(betAmount) <= 0}
+                              >
+                                Confirmar Apuesta
+                              </button>
+                            ) : (
+                              <button
+                                className="btn btn-solid btn-block"
+                                onClick={configureBlockchain}
+                              >
+                                Conecta MetaMask para apostar
+                              </button>
+                            )}
                           </>
                         ) : (
                           <>

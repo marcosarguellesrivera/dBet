@@ -156,6 +156,27 @@ describe("Informes de Chainlink CRE (onReport) - dBet", function () {
       expect((await dBet.matches(3)).isResolved).to.equal(false);
     });
 
+    it("getMatches devuelve botes, estado y la apuesta del usuario, por páginas", async function () {
+      const all = await dBet.getMatches(1, 100, user2.address);
+      expect(all.map((m) => m.id)).to.deep.equal([1n, 2n, 3n]);
+      expect(all[0].pools).to.deep.equal([0n, AMOUNT, AMOUNT, 0n]);
+      expect(all[0].betAmount).to.equal(AMOUNT);
+      expect(all[0].selectedTeam).to.equal(2n);
+      expect(all[1].betAmount).to.equal(0n);
+
+      const page = await dBet.getMatches(3, 1, ethers.ZeroAddress);
+      expect(page.map((m) => m.id)).to.deep.equal([3n]);
+      expect(await dBet.getMatches(4, 10, ethers.ZeroAddress)).to.deep.equal([]);
+      expect(await dBet.getMatches(0, 10, ethers.ZeroAddress)).to.deep.equal([]);
+
+      await time.increaseTo(startTime + 1);
+      await send(SETTLE, [packSettle(1, 2), packSettle(2, 0)]);
+      const settled = await dBet.getMatches(1, 2, user1.address);
+      expect(settled[0].isResolved).to.equal(true);
+      expect(settled[0].winningTeam).to.equal(2n);
+      expect(settled[1].isCancelled).to.equal(true);
+    });
+
     it("getPendingMatches devuelve solo los empezados y sin cerrar", async function () {
       expect((await dBet.getPendingMatches(20)).ids).to.deep.equal([]);
 
