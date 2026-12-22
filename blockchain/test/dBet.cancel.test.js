@@ -361,6 +361,11 @@ describe("Cancelaciones, reembolsos y bloqueo del forwarder - dBet", function ()
     });
 
     it("Tras bloquearlo, ni el dueño puede cambiarlo y el oráculo sigue funcionando", async function () {
+      await expect(dBet.lockForwarder()).to.be.revertedWith(
+        "Workflow owner sin configurar",
+      );
+      await dBet.setWorkflowOwner(user1.address);
+
       await expect(dBet.lockForwarder())
         .to.emit(dBet, "ForwarderLocked")
         .withArgs(oracleForwarder.address);

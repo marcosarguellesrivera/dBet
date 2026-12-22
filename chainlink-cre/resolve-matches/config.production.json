@@ -1,3 +1,7 @@
 {
-  "schedule": "*/30 * * * * *"
+  "schedule": "0 0 * * * *",
+  "chainSelectorName": "ethereum-testnet-sepolia",
+  "contractAddress": "0x0000000000000000000000000000000000000000",
+  "gasLimit": "3000000",
+  "maxMatches": 20
 }

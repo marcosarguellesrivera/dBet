@@ -3,11 +3,26 @@ pragma solidity ^0.8.20;
 
 import {ConfirmedOwner} from "@chainlink/contracts/src/v0.8/shared/access/ConfirmedOwner.sol";
 
+/// @notice Interface the Chainlink forwarder requires to deliver CRE reports (with ERC165 support).
+/// @dev Same as IReceiver in @chainlink/contracts, declared here to avoid pulling in OpenZeppelin.
+interface IReceiver {
+    function onReport(bytes calldata metadata, bytes calldata report) external;
+    function supportsInterface(bytes4 interfaceId) external view returns (bool);
+}
+
 /// @title DBet - Decentralized Sports Betting Platform
-/// @notice This contract manages sports bets, match creation via Chainlink Automation, and result fetching via Chainlink Functions.
-contract DBet is ConfirmedOwner {
+/// @notice This contract manages sports bets, match creation and result fetching via Chainlink CRE.
+contract DBet is ConfirmedOwner, IReceiver {
 
     address public keystoneForwarder;
+
+    /// @notice Owner of the CRE workflows allowed to report. The Chainlink forwarder is shared by every
+    ///         CRE user, so checking the forwarder alone is not enough: anyone could send reports through it.
+    address public workflowOwner;
+
+    /// @notice Actions a CRE report can carry: abi.encode(uint8 action, uint256[] items)
+    uint8 public constant ACTION_CREATE = 1;
+    uint8 public constant ACTION_SETTLE = 2;
 
     /// @notice Once true, the forwarder can never be changed again (removes the owner's ability to
     ///         point the contract at an address that could resolve matches arbitrarily).
@@ -39,9 +54,18 @@ contract DBet is ConfirmedOwner {
         emit ForwarderUpdated(_forwarder);
     }
 
-    /// @notice Permanently freezes the forwarder address. Call it once the CRE workflow is final.
+    /// @notice Sets the address that owns the CRE workflows. Reports are rejected until it is set.
+    function setWorkflowOwner(address _workflowOwner) external onlyOwner {
+        require(!forwarderLocked, "Forwarder bloqueado");
+        require(_workflowOwner != address(0), "Direccion invalida");
+        workflowOwner = _workflowOwner;
+        emit WorkflowOwnerUpdated(_workflowOwner);
+    }
+
+    /// @notice Permanently freezes the forwarder and the workflow owner. Call it once the CRE workflow is final.
     function lockForwarder() external onlyOwner {
         require(keystoneForwarder != address(0), "Forwarder sin configurar");
+        require(workflowOwner != address(0), "Workflow owner sin configurar");
         forwarderLocked = true;
         emit ForwarderLocked(keystoneForwarder);
     }
@@ -89,14 +113,72 @@ contract DBet is ConfirmedOwner {
     event MatchCancelled(uint256 indexed matchId);
     event BetRefunded(uint256 indexed matchId, address indexed user, uint256 amount);
     event ForwarderUpdated(address indexed forwarder);
+    event WorkflowOwnerUpdated(address indexed workflowOwner);
     event ForwarderLocked(address indexed forwarder);
 
     constructor() ConfirmedOwner(msg.sender) {}
 
-    /// @notice Receives the packed matches from the CRE's workflow
-    function receiveMatches(bytes calldata payload) external onlyForwarder {
-        uint256[] memory packedMatches = abi.decode(payload, (uint256[]));
+    /// @notice Entry point for CRE: the Chainlink forwarder calls it after verifying the DON signatures
+    /// @dev Metadata is packed as workflowId (32) | workflowName (10) | workflowOwner (20) | reportId (2, optional).
+    ///      Items that no longer apply are skipped instead of reverting, so one of them cannot block the rest
+    ///      and a report delivered twice has no effect.
+    function onReport(bytes calldata metadata, bytes calldata report) external override onlyForwarder {
+        require(metadata.length >= 62, "Metadatos invalidos");
+        require(
+            workflowOwner != address(0) && address(bytes20(metadata[42:62])) == workflowOwner,
+            "Workflow no autorizado"
+        );
 
+        (uint8 action, uint256[] memory items) = abi.decode(report, (uint8, uint256[]));
+
+        if (action == ACTION_CREATE) {
+            _createMatches(items);
+        } else if (action == ACTION_SETTLE) {
+            _settleMatches(items);
+        } else {
+            revert("Accion desconocida");
+        }
+    }
+
+    function supportsInterface(bytes4 interfaceId) external pure override returns (bool) {
+        // 0x01ffc9a7 is the ERC165 interface id
+        return interfaceId == IReceiver.onReport.selector || interfaceId == 0x01ffc9a7;
+    }
+
+    /// @notice Matches that have started and still have no result, oldest first
+    /// @dev Meant to be called off-chain by the CRE workflow
+    function getPendingMatches(uint256 maxResults)
+        external
+        view
+        returns (uint256[] memory ids, uint256[] memory apiMatchIds, uint256[] memory startTimes)
+    {
+        ids = new uint256[](maxResults);
+        apiMatchIds = new uint256[](maxResults);
+        startTimes = new uint256[](maxResults);
+        uint256 found = 0;
+
+        for (uint256 i = 1; i <= matchCounter && found < maxResults; i++) {
+            MatchData storage current = matches[i];
+            if (current.isResolved || cancelled[i] || current.startTime > block.timestamp) continue;
+            ids[found] = i;
+            apiMatchIds[found] = current.apiMatchId;
+            startTimes[found] = current.startTime;
+            found++;
+        }
+
+        assembly {
+            mstore(ids, found)
+            mstore(apiMatchIds, found)
+            mstore(startTimes, found)
+        }
+    }
+
+    /// @notice Receives the packed matches directly, for the mock oracle script
+    function receiveMatches(bytes calldata payload) external onlyForwarder {
+        _createMatches(abi.decode(payload, (uint256[])));
+    }
+
+    function _createMatches(uint256[] memory packedMatches) internal {
         for(uint i = 0; i < packedMatches.length; i++) {
             uint256 packed = packedMatches[i];
 
@@ -109,10 +191,31 @@ contract DBet is ConfirmedOwner {
         }
     }
 
-    /// @notice Receives the official result of a match from the CRE's workflow
+    /// @dev Each item is (matchId << 16) | outcome, where outcome 0 cancels the match
+    function _settleMatches(uint256[] memory items) internal {
+        for (uint256 i = 0; i < items.length; i++) {
+            uint16 outcome = uint16(items[i]);
+            uint256 matchId = items[i] >> 16;
+
+            if (matchId == 0 || matchId > matchCounter || outcome > 3) continue;
+            if (matches[matchId].isResolved || cancelled[matchId]) continue;
+
+            if (outcome == 0) {
+                _cancelMatch(matchId);
+            } else {
+                _resolveMatch(matchId, outcome);
+            }
+        }
+    }
+
+    /// @notice Receives the result of a match directly, for the mock oracle script
+    function resolveMatch(uint256 matchId, uint16 winningTeam) external onlyForwarder {
+        _resolveMatch(matchId, winningTeam);
+    }
+
     /// @dev If nobody bet on the winning outcome the match is cancelled and every stake becomes refundable,
     ///      instead of leaving the whole pool to be swept by the owner.
-    function resolveMatch(uint256 matchId, uint16 winningTeam) external onlyForwarder validMatch(matchId) {
+    function _resolveMatch(uint256 matchId, uint16 winningTeam) internal validMatch(matchId) {
         require(!matches[matchId].isResolved, "El partido ya se ha resuelto");
         require(!cancelled[matchId], "El partido esta cancelado");
         require(winningTeam >= 1 && winningTeam <= 3, "El ganador no es valido");
@@ -156,7 +259,8 @@ contract DBet is ConfirmedOwner {
     /// @notice Internal logic to create a match and prevent duplicates
     /// @dev Uses keccak256 hash to verify uniqueness based on teams and start time
     function _createMatchInternal(uint32 _apiMatchId, uint16 _teamA, uint16 _teamB, uint256 _startTime) internal {
-        require(_startTime > block.timestamp, "El inicio del partido debe ser futuro");
+        // Skipped rather than reverted: one match that has already started must not discard the whole batch
+        if (_startTime <= block.timestamp) return;
 
         bytes32 matchHash = keccak256(abi.encodePacked(_teamA, _teamB, _startTime));
 
